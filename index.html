@@ -28,8 +28,30 @@
 <body>
   <div class="card">
     <h1>Haben Sie noch etwas Geduld</h1>
-    <p>An dieser Stelle wird fr&uuml;hestens am 24.12.2026 eine Anzeige erfolgen</p>
+    <p>An dieser Stelle wird fr&uuml;hestens am <span id="anzeige-datum"></span> eine Anzeige erfolgen</p>
     <a class="btn" href="https://github.com/eugen-eugen/pn-site/issues/new?title=Start">Start</a>
   </div>
+  <script>
+    // Anzeigedatum berechnen:
+    // Der erste Tag, der (1) mindestens DAYS_PUBLISH_RETENTION Tage nach dem
+    // letzten Commit liegt und (2) auf denselben Wochentag faellt wie der
+    // Aktionslauf. Die drei Werte injiziert der Workflow (publish-site.yml)
+    // beim Veroeffentlichen direkt in diese Seite.
+    const CURRENT_DATE_OF_JOB = "2026-12-17";        // letzter Commit (JJJJ-MM-TT)
+    const DAYS_PUBLISH_RETENTION = Number("21");
+    const RUN_WEEKDAY = Number("4");                // 0=So .. 6=Sa
+
+    (function () {
+      const d = new Date(CURRENT_DATE_OF_JOB + "T00:00:00Z");
+      d.setUTCDate(d.getUTCDate() + DAYS_PUBLISH_RETENTION);
+      while (d.getUTCDay() !== RUN_WEEKDAY) {
+        d.setUTCDate(d.getUTCDate() + 1);
+      }
+      const tt = String(d.getUTCDate()).padStart(2, "0");
+      const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+      document.getElementById("anzeige-datum").textContent =
+        tt + "." + mm + "." + d.getUTCFullYear();
+    })();
+  </script>
 </body>
 </html>
