@@ -17,18 +17,153 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: .95rem; line-height: 1.5; color: #4a2b1a;
     }
+    .btn {
+      margin-top: 1.25rem;
+      padding: .7rem 2rem;
+      font-size: 1rem; font-weight: 600;
+      color: #fff; background: #4a2b1a;
+      border: none; border-radius: 8px; cursor: pointer;
+      transition: background .15s ease;
+    }
+    .btn:hover { background: #63392a; }
+    .btn:disabled { opacity: .6; cursor: wait; }
+    pre#result {
+      margin: 1.25rem 0 0; padding: 1.1rem 1.25rem;
+      background: #f4fff4; border: 1px solid #b4dcc0; border-radius: 8px;
+      white-space: pre-wrap; word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .95rem; line-height: 1.5; color: #1a4a2b;
+      text-align: left;
+    }
+    pre#result.error { color: #a02020; background: #fdecea; border-color: #e6b3b3; }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>Platzhalter &ndash; Variante B</h1>
     <p>Diese Seite wird w&ouml;chentlich per GitHub Action ver&ouml;ffentlicht.</p>
-    <!-- Inhalt des Secrets S1; wird beim Veroeffentlichen dieser Variante
-         durch die Action eingesetzt (siehe publish-site.yml). -->
+    <!-- Inhalt des Secrets S1 (base64-kodierter AES-Ciphertext); wird beim
+         Veroeffentlichen dieser Variante durch die Action eingesetzt
+         (siehe publish-site.yml). -->
     <div class="s1">
-      <h2>Inhalt</h2>
-      <pre class="s1-content">Dummy-Inhalt des Secrets S1. Dieser Text wird auf der Seite angezeigt, sobald Variante B veroeffentlicht wird.</pre>
+      <h2>Verschlüsselter Inhalt</h2>
+      <pre class="s1-content" id="s1-content">U2FsdGVkX1+UoC396CfDwHvEn43NmNyXTMk29jln2imbEJUtBaUwQQpmikzg+nYnJkyyJszcWtbcIAubo4Z9lLGWSJQeKVyMmU65dm2pPs3all/1rGnnM4EUAv84q0wV753BRge9Tcj65SIsG+XhD2LoiOp6aWDb6jWGLx6UuKiGW/LYtalyDNuoa5sWYdsWhj3tnd6ToijOPwXThrivIKX677Lfm9jIIqpYMi5+GdbeN8OSBj+TkIp97G4XDwesyLfiJ2p+uN7Hnp5xlyI6Jw==</pre>
     </div>
+    <button class="btn" id="decrypt">Entschlüsseln</button>
+    <pre id="result" hidden aria-live="polite"></pre>
   </div>
+
+  <script>
+    // Entschlüsselung mit denselben Parametern wie decrypt.html:
+    //   openssl enc -aes-256-cbc -pbkdf2 -iter 600000 (Base64-Ausgabe).
+    // Alles läuft lokal im Browser — es wird nichts an einen Server übertragen.
+    const ITERATIONS = 600000;    // -iter 600000
+    const HASH       = "SHA-256"; // openssl -pbkdf2 ohne -md nutzt SHA-256
+    const KEY_BYTES  = 32;        // AES-256 -> 32-Byte-Schüssel
+    const IV_BYTES   = 16;        // AES-Blockgröße -> 16-Byte-IV
+    // openssl-Format: "Salted__" (8) + Salt (8) + Ciphertext
+    const MAGIC = [0x53, 0x61, 0x6c, 0x74, 0x65, 0x64, 0x5f, 0x5f]; // "Salted__"
+
+    const $ = (id) => document.getElementById(id);
+    const cipherEl = $("s1-content");
+    const result = $("result");
+
+    function showError(msg) {
+      result.textContent = msg;
+      result.classList.add("error");
+      result.hidden = false;
+    }
+    function showResult(text) {
+      result.textContent = text;
+      result.classList.remove("error");
+      result.hidden = false;
+    }
+    function hasSaltedHeader(bin) {
+      if (bin.length < 16) return false;               // Magic + Salt benötigt
+      for (let i = 0; i < MAGIC.length; i++) if (bin[i] !== MAGIC[i]) return false;
+      return true;
+    }
+
+    async function decrypt() {
+      result.classList.remove("error");
+      result.textContent = "";
+      result.hidden = true;
+
+      if (!crypto || !crypto.subtle) {
+        showError("Entschlüsseln erfordert einen Secure Context (HTTPS oder localhost). " +
+                  "Für einen lokalen Test die Seite über einen lokalen Server öffnen.");
+        return;
+      }
+
+      // 1) Ciphertext (aus dem eingebetteten S1-Inhalt) base64 dekodieren
+      const cleaned = cipherEl.textContent.replace(/\s+/g, "");
+      if (!cleaned) {
+        showError("Kein Inhalt hinterlegt — das Secret S1 ist leer.");
+        return;
+      }
+      let bin;
+      try {
+        bin = Uint8Array.from(atob(cleaned), (c) => c.charCodeAt(0));
+      } catch (e) {
+        showError("Ungültiger eingebetteter Inhalt: keine gültige Base64-Daten.");
+        return;
+      }
+
+      // 2) openssl-Format prüfen: "Salted__" + 8 Salt-Bytes + Ciphertext
+      if (!hasSaltedHeader(bin)) {
+        showError("Unerwartetes Format: erwartet „Salted__“ + 8 Salt-Bytes am Anfang " +
+                  "(Base64-Ausgabe von „openssl enc -a“).");
+        return;
+      }
+      const salt = bin.slice(8, 16);
+      const ciphertext = bin.slice(16);
+      if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) {
+        showError("Ciphertext ist kein Vielfaches von 16 Bytes (AES-Blockgröße).");
+        return;
+      }
+
+      // 3) Passwort per Prompt abfragen
+      const passphrase = prompt("Passwort eingeben:");
+      if (passphrase === null) return;                 // Nutzer hat abgebrochen
+      if (passphrase === "") {
+        showError("Bitte ein Passwort eingeben.");
+        return;
+      }
+
+      const btn = $("decrypt");
+      try {
+        btn.disabled = true;
+        btn.textContent = "Entschlüssele …";
+
+        // 4) Schlüssel + IV ableiten: PBKDF2, 48 Bytes = 32 (Key) + 16 (IV)
+        const baseKey = await crypto.subtle.importKey(
+          "raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveBits"]
+        );
+        const derived = new Uint8Array(await crypto.subtle.deriveBits(
+          { name: "PBKDF2", salt, iterations: ITERATIONS, hash: HASH },
+          baseKey, (KEY_BYTES + IV_BYTES) * 8
+        ));
+        const keyBytes = derived.slice(0, KEY_BYTES);
+        const iv = derived.slice(KEY_BYTES, KEY_BYTES + IV_BYTES);
+
+        // 5) AES-256-CBC entschlüsseln
+        const key = await crypto.subtle.importKey(
+          "raw", keyBytes, { name: "AES-CBC" }, false, ["decrypt"]
+        );
+        const plain = await crypto.subtle.decrypt({ name: "AES-CBC", iv }, key, ciphertext);
+
+        // 6) Klartext anzeigen
+        showResult(new TextDecoder().decode(plain));
+      } catch (e) {
+        showError("Entschlüsselung fehlgeschlagen — wahrscheinlich falsches Passwort " +
+                  "oder beschädigter Inhalt.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Entschlüsseln";
+      }
+    }
+
+    $("decrypt").addEventListener("click", decrypt);
+  </script>
 </body>
 </html>
