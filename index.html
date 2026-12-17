@@ -3,57 +3,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Variante A</title>
+  <title>Variante B</title>
   <style>
-    body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #f0f6ff; color: #1a2b4a; }
-    .card { background: #fff; padding: 3rem 4rem; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,.08); text-align: center; }
+    body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #fff4ec; color: #4a2b1a; }
+    .card { background: #fff; padding: 3rem 4rem; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,.08); text-align: center; max-width: 640px; }
     h1 { margin-top: 0; }
-    .btn {
-      display: inline-block;
-      margin-top: 1.5rem;
-      padding: 0.75rem 2.5rem;
-      font-size: 1.1rem;
-      font-weight: 600;
-      color: #fff;
-      background: #1a2b4a;
-      border: none;
-      border-radius: 8px;
-      text-decoration: none;
-      cursor: pointer;
-      transition: background .15s ease;
+    .s1 { margin-top: 1.75rem; text-align: left; }
+    .s1 h2 { font-size: .85rem; font-weight: 600; margin: 0 0 .6rem; color: #8a5a3a; text-transform: uppercase; letter-spacing: .05em; }
+    pre.s1-content {
+      margin: 0; padding: 1.1rem 1.25rem; background: #fff8f2;
+      border: 1px solid #eccdb4; border-radius: 8px;
+      white-space: pre-wrap; word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .95rem; line-height: 1.5; color: #4a2b1a;
     }
-    .btn:hover { background: #2a3f66; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Haben Sie noch etwas Geduld</h1>
-    <p>An dieser Stelle wird fr&uuml;hestens am <span id="anzeige-datum"></span> eine Anzeige erfolgen</p>
-    <a class="btn" href="https://github.com/eugen-eugen/pn-site/issues/new?title=Start">Start</a>
+    <h1>Platzhalter &ndash; Variante B</h1>
+    <p>Diese Seite wird w&ouml;chentlich per GitHub Action ver&ouml;ffentlicht.</p>
+    <!-- Inhalt des Secrets S1; wird beim Veroeffentlichen dieser Variante
+         durch die Action eingesetzt (siehe publish-site.yml). -->
+    <div class="s1">
+      <h2>Inhalt</h2>
+      <pre class="s1-content">Dummy-Inhalt des Secrets S1. Dieser Text wird auf der Seite angezeigt, sobald Variante B veroeffentlicht wird.</pre>
+    </div>
   </div>
-  <script>
-    // Anzeigedatum berechnen:
-    // Der erste Tag, der (1) mindestens DAYS_PUBLISH_RETENTION Tage nach dem
-    // letzten Commit liegt und (2) auf denselben Wochentag faellt wie der
-    // Aktionslauf. Die drei Werte injiziert der Workflow (publish-site.yml)
-    // beim Veroeffentlichen direkt in diese Seite.
-    const LAST_COMMIT_DATE = "2026-12-17";              // letzter Commit (JJJJ-MM-TT)
-    const DAYS_PUBLISH_RETENTION = Number("21");
-    const RUN_WEEKDAY = Number("4");                // 0=So .. 6=Sa
-
-    (function () {
-      const d = new Date(LAST_COMMIT_DATE + "T00:00:00Z");
-      d.setUTCDate(d.getUTCDate() + DAYS_PUBLISH_RETENTION);
-      // Tage bis zum naechsten gleichen Wochentag; ist der Ziel-Wochentag
-      // kleiner, noch eine Woche drauflegen
-      let diff = RUN_WEEKDAY - d.getUTCDay();
-      if (diff < 0) diff += 7;
-      d.setUTCDate(d.getUTCDate() + diff);
-      const tt = String(d.getUTCDate()).padStart(2, "0");
-      const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-      document.getElementById("anzeige-datum").textContent =
-        tt + "." + mm + "." + d.getUTCFullYear();
-    })();
-  </script>
 </body>
 </html>
