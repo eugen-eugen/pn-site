@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AES entschlüsseln</title>
+  <style>
+    :root { --bg: #f0f6ff; --fg: #1a2b4a; --accent: #1a2b4a; --line: #c4d0e5; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--fg);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 2.5rem 1rem;
+    }
+    .card {
+      background: #fff;
+      width: 100%;
+      max-width: 640px;
+      padding: 2.5rem;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, .08);
+    }
+    h1 { margin: 0 0 .5rem; font-size: 1.6rem; }
+    p.hint { color: #5a6b8a; margin: 0 0 1.5rem; line-height: 1.5; }
+    code { background: #eef2fa; padding: .1rem .35rem; border-radius: 4px; font-size: .85em; }
+    label { display: block; font-weight: 600; margin: 1.25rem 0 .4rem; }
+    textarea, input {
+      width: 100%;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .95rem;
+      padding: .6rem .75rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfcff;
+      color: var(--fg);
+    }
+    textarea { min-height: 150px; resize: vertical; word-break: break-all; }
+    textarea:focus, input:focus { outline: 2px solid #7f9cd0; outline-offset: 1px; }
+    .row { display: flex; gap: .6rem; align-items: center; }
+    .toggle { font-size: .85rem; color: #5a6b8a; cursor: pointer; user-select: none; white-space: nowrap; }
+    .btn {
+      margin-top: 1.5rem;
+      padding: .75rem 2.2rem;
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .15s ease;
+    }
+    .btn:hover { background: #2a3f66; }
+    .btn:disabled { opacity: .6; cursor: wait; }
+    .btn.secondary {
+      margin-top: .75rem;
+      background: #fff;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: .45rem 1rem;
+      font-size: .9rem;
+    }
+    pre#output {
+      margin: 1.5rem 0 0;
+      padding: 1rem;
+      background: #f6f8fc;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: .95rem;
+      min-height: 3rem;
+    }
+    pre#output:empty { display: none; }
+    pre#output.error { color: #a02020; background: #fdecea; border-color: #e6b3b3; }
+    .actions { display: flex; gap: .6rem; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>AES entschlüsseln</h1>
+    <p class="hint">
+      Entschlüsselt Daten, die mit
+      <code>openssl enc -aes-256-cbc -pbkdf2 -iter 600000</code>
+      (Base64-Ausgabe) verschlüsselt wurden. Die gesamte Entschlüsselung läuft
+      <strong>lokal in Ihrem Browser</strong> — es wird nichts an einen Server
+      übertragen.
+    </p>
+
+    <label for="cipher">Verschlüsselte Daten (Base64)</label>
+    <textarea id="cipher" spellcheck="false" placeholder="U2FsdGVkX18..."></textarea>
+
+    <label for="passphrase">Passphrase</label>
+    <div class="row">
+      <input type="password" id="passphrase" autocomplete="off" style="flex:1">
+      <span class="toggle" id="toggle-pw">anzeigen</span>
+    </div>
+
+    <div class="actions">
+      <button class="btn" id="decrypt">Entschlüsseln</button>
+    </div>
+
+    <pre id="output" aria-live="polite"></pre>
+    <div class="actions" id="copy-row" style="display:none">
+      <button class="btn secondary" id="copy">Kopieren</button>
+    </div>
+  </div>
+
+  <script>
+    // Parameter passend zu:  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000
+    // (base64 -d | openssl enc -d ...).  Die Werte sind fest, damit die Seite
+    // exakt das openssl-Format nachbildet.
+    const ITERATIONS = 600000;   // -iter 600000
+    const HASH       = "SHA-256"; // openssl -pbkdf2 ohne -md nutzt SHA-256
+    const KEY_BYTES  = 32;        // AES-256 -> 32-Byte-Schüssel
+    const IV_BYTES   = 16;        // AES-Blockgröße -> 16-Byte-IV
+    // openssl-Format: "Salted__" (8) + Salt (8) + Ciphertext
+    const MAGIC = [0x53, 0x61, 0x6c, 0x74, 0x65, 0x64, 0x5f, 0x5f]; // "Salted__"
+
+    const $ = (id) => document.getElementById(id);
+    const out = $("output");
+    const copyRow = $("copy-row");
+
+    function showError(msg) {
+      out.textContent = msg;
+      out.classList.add("error");
+      copyRow.style.display = "none";
+    }
+    function showResult(text) {
+      out.textContent = text;
+      out.classList.remove("error");
+      copyRow.style.display = text ? "" : "none";
+    }
+    function hasSaltedHeader(bin) {
+      if (bin.length < 16) return false;               // Magic + Salt benötigt
+      for (let i = 0; i < MAGIC.length; i++) if (bin[i] !== MAGIC[i]) return false;
+      return true;
+    }
+
+    async function decrypt() {
+      out.classList.remove("error");
+      out.textContent = "";
+      copyRow.style.display = "none";
+
+      if (!crypto || !crypto.subtle) {
+        showError("Entschlüsseln erfordert einen Secure Context (HTTPS oder localhost). " +
+                  "Für einen lokalen Test die Seite über einen lokalen Server öffnen.");
+        return;
+      }
+
+      const cipherB64 = $("cipher").value;
+      const passphrase = $("passphrase").value;
+
+      // 1) Base64 dekodieren (Zeilenumbrüche/Leerzeichen entfernen)
+      const cleaned = cipherB64.replace(/\s+/g, "");
+      if (!cleaned) {
+        showError("Bitte base64-kodierte Daten eingeben.");
+        return;
+      }
+      let bin;
+      try {
+        bin = Uint8Array.from(atob(cleaned), (c) => c.charCodeAt(0));
+      } catch (e) {
+        showError("Ungültige Base64-Eingabe.");
+        return;
+      }
+
+      // 2) openssl-Format prüfen: "Salted__" + 8 Salt-Bytes + Ciphertext
+      if (!hasSaltedHeader(bin)) {
+        showError("Unerwartetes Format: erwartet „Salted__“ + 8 Salt-Bytes am Anfang " +
+                  "(Base64-Ausgabe von „openssl enc -a“).");
+        return;
+      }
+      const salt = bin.slice(8, 16);
+      const ciphertext = bin.slice(16);
+      if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) {
+        showError("Ciphertext ist kein Vielfaches von 16 Bytes (AES-Blockgröße).");
+        return;
+      }
+
+      const btn = $("decrypt");
+      try {
+        btn.disabled = true;
+        btn.textContent = "Entschlüssele …";
+
+        // 3) Schlüssel + IV ableiten: PBKDF2, 48 Bytes = 32 (Key) + 16 (IV)
+        const baseKey = await crypto.subtle.importKey(
+          "raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveBits"]
+        );
+        const derived = new Uint8Array(await crypto.subtle.deriveBits(
+          { name: "PBKDF2", salt, iterations: ITERATIONS, hash: HASH },
+          baseKey, (KEY_BYTES + IV_BYTES) * 8
+        ));
+        const keyBytes = derived.slice(0, KEY_BYTES);
+        const iv = derived.slice(KEY_BYTES, KEY_BYTES + IV_BYTES);
+
+        // 4) AES-256-CBC entschlüsseln
+        const key = await crypto.subtle.importKey(
+          "raw", keyBytes, { name: "AES-CBC" }, false, ["decrypt"]
+        );
+        const plain = await crypto.subtle.decrypt({ name: "AES-CBC", iv }, key, ciphertext);
+
+        // 5) Ergebnis anzeigen
+        showResult(new TextDecoder().decode(plain));
+      } catch (e) {
+        showError("Entschlüsselung fehlgeschlagen — wahrscheinlich falsche Passphrase " +
+                  "oder beschädigte Eingabe.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Entschlüsseln";
+      }
+    }
+
+    $("decrypt").addEventListener("click", decrypt);
+    $("passphrase").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") decrypt();
+    });
+
+    // Passphrase ein-/ausblenden
+    $("toggle-pw").addEventListener("click", () => {
+      const pw = $("passphrase");
+      const showing = pw.type === "text";
+      pw.type = showing ? "password" : "text";
+      $("toggle-pw").textContent = showing ? "anzeigen" : "verbergen";
+    });
+
+    // Ergebnis in die Zwischenablage kopieren
+    $("copy").addEventListener("click", async () => {
+      const label = $("copy");
+      try {
+        await navigator.clipboard.writeText(out.textContent);
+        label.textContent = "Kopiert!";
+      } catch (e) {
+        // Fallback: Ergebnis markieren, damit man es manuell kopieren kann
+        const range = document.createRange();
+        range.selectNodeContents(out);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        label.textContent = "Markiert — manuell kopieren";
+      }
+      setTimeout(() => { label.textContent = "Kopieren"; }, 1800);
+    });
+  </script>
+</body>
+</html>
