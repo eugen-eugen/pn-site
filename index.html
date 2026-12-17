@@ -37,16 +37,18 @@
     // letzten Commit liegt und (2) auf denselben Wochentag faellt wie der
     // Aktionslauf. Die drei Werte injiziert der Workflow (publish-site.yml)
     // beim Veroeffentlichen direkt in diese Seite.
-    const CURRENT_DATE_OF_JOB = "2026-12-17";        // letzter Commit (JJJJ-MM-TT)
+    const LAST_COMMIT_DATE = "2026-12-17";              // letzter Commit (JJJJ-MM-TT)
     const DAYS_PUBLISH_RETENTION = Number("21");
     const RUN_WEEKDAY = Number("4");                // 0=So .. 6=Sa
 
     (function () {
-      const d = new Date(CURRENT_DATE_OF_JOB + "T00:00:00Z");
+      const d = new Date(LAST_COMMIT_DATE + "T00:00:00Z");
       d.setUTCDate(d.getUTCDate() + DAYS_PUBLISH_RETENTION);
-      while (d.getUTCDay() !== RUN_WEEKDAY) {
-        d.setUTCDate(d.getUTCDate() + 1);
-      }
+      // Tage bis zum naechsten gleichen Wochentag; ist der Ziel-Wochentag
+      // kleiner, noch eine Woche drauflegen
+      let diff = RUN_WEEKDAY - d.getUTCDay();
+      if (diff < 0) diff += 7;
+      d.setUTCDate(d.getUTCDate() + diff);
       const tt = String(d.getUTCDate()).padStart(2, "0");
       const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
       document.getElementById("anzeige-datum").textContent =
