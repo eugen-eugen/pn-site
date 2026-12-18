@@ -17,8 +17,17 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: .95rem; line-height: 1.5; color: #4a2b1a;
     }
+    .pw-row { display: flex; gap: .6rem; align-items: center; margin-top: 1.5rem; text-align: left; }
+    .pw-row label { font-weight: 600; font-size: .9rem; color: #8a5a3a; white-space: nowrap; }
+    .pw-row input {
+      flex: 1; min-width: 0;
+      padding: .6rem .75rem;
+      border: 1px solid #eccdb4; border-radius: 8px;
+      background: #fff8f2; color: #4a2b1a;
+      font-size: .95rem;
+    }
+    .pw-row input:focus { outline: 2px solid #c98d5f; outline-offset: 1px; }
     .btn {
-      margin-top: 1.25rem;
       padding: .7rem 2rem;
       font-size: 1rem; font-weight: 600;
       color: #fff; background: #4a2b1a;
@@ -40,8 +49,7 @@
 </head>
 <body>
   <div class="card">
-    <h1>Platzhalter &ndash; Variante B</h1>
-    <p>Diese Seite wird w&ouml;chentlich per GitHub Action ver&ouml;ffentlicht.</p>
+    <h1>Hier bekommst du benötigte Informationen</h1>
     <!-- Inhalt des Secrets S1 (base64-kodierter AES-Ciphertext); wird beim
          Veroeffentlichen dieser Variante durch die Action eingesetzt
          (siehe publish-site.yml). -->
@@ -49,7 +57,12 @@
       <h2>Verschlüsselter Inhalt</h2>
       <pre class="s1-content" id="s1-content">U2FsdGVkX188CA+MotkWXm+M4yXgxwfaABGY7Jy2q+S+HrZrv2q/zmJEJ6jng+W7</pre>
     </div>
-    <button class="btn" id="decrypt">Entschlüsseln</button>
+    <div class="pw-row">
+      <label for="passphrase">Passwort</label>
+      <input type="password" id="passphrase" autocomplete="off">
+      <button class="btn" id="decrypt">Entschlüsseln</button>
+    </div>
+      <h2>Entschlüsseltes Ergebnis, das benötigst du</h2>
     <pre id="result" hidden aria-live="polite"></pre>
   </div>
 
@@ -66,6 +79,7 @@
 
     const $ = (id) => document.getElementById(id);
     const cipherEl = $("s1-content");
+    const pwEl = $("passphrase");
     const result = $("result");
 
     function showError(msg) {
@@ -122,11 +136,11 @@
         return;
       }
 
-      // 3) Passwort per Prompt abfragen
-      const passphrase = prompt("Passwort eingeben:");
-      if (passphrase === null) return;                 // Nutzer hat abgebrochen
+      // 3) Passwort aus dem Feld lesen; leer -> Fehler + Cursor ins Feld
+      const passphrase = pwEl.value;
       if (passphrase === "") {
         showError("Bitte ein Passwort eingeben.");
+        pwEl.focus();
         return;
       }
 
@@ -164,6 +178,9 @@
     }
 
     $("decrypt").addEventListener("click", decrypt);
+    pwEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") decrypt();
+    });
   </script>
 </body>
 </html>
